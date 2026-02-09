@@ -1,4 +1,9 @@
 import { useEffect, useRef, useState } from "react";
+import { Capacitor } from "@capacitor/core";
+import { Camera, CameraResultType, CameraSource, CameraDirection } from "@capacitor/camera";
+
+const isAndroidNative =
+  Capacitor.isNativePlatform() && Capacitor.getPlatform() === "android";
 
 type CameraCaptureProps = {
   onCapture: (image: Blob) => void;
@@ -25,11 +30,55 @@ export default function CameraCapture({
   const [isCapturing, setIsCapturing] = useState(false);
   const [showCamera, setShowCamera] = useState(false);
 
+  function base64ToBlob(base64: string, mime = "image/jpeg") {
+    const byteChars = atob(base64);
+    const byteNumbers = new Array(byteChars.length);
+    for (let i = 0; i < byteChars.length; i++) {
+      byteNumbers[i] = byteChars.charCodeAt(i);
+    }
+    const byteArray = new Uint8Array(byteNumbers);
+    return new Blob([byteArray], { type: mime });
+  }
+
+  const captureAndroid = async () => {
+    try {
+      const photo = await Camera.getPhoto({
+        source: CameraSource.Camera,
+        resultType: CameraResultType.Base64,
+        quality: 85,
+        // Set camera direction based on facingMode
+        direction: facingMode === "user" ? CameraDirection.Front : CameraDirection.Rear,
+        // Android-specific optimizations
+        width: 1920, // Max width for reasonable file size
+        correctOrientation: true, // Fix orientation issues
+        saveToGallery: false, // Don't save to gallery
+      });
+
+      if (!photo.base64String) {
+        throw new Error("No image data received");
+      }
+
+      const blob = base64ToBlob(photo.base64String);
+      onCapture(blob);
+      onClose?.();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Camera access failed";
+      setError(msg);
+      onError?.(msg);
+    }
+  };
+
   const startCamera = async () => {
+    if (isAndroidNative) return; 
     try {
       setError(null);
       const mediaStream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode }
+        video: { 
+          facingMode,
+          // Request high quality for waste detection
+          width: { ideal: 1920 },
+          height: { ideal: 1080 }
+        }
       });
       streamRef.current = mediaStream;
       setStream(mediaStream);
@@ -53,7 +102,7 @@ export default function CameraCapture({
     if (videoRef.current) videoRef.current.srcObject = null;
   };
 
-  // Ensure camera is stopped on unmount (cleanup uses ref so we always have latest stream)
+  // Ensure camera is stopped on unmount
   useEffect(() => {
     return () => {
       if (streamRef.current) {
@@ -64,9 +113,12 @@ export default function CameraCapture({
     };
   }, []);
 
-  // If parent requests auto open (used for modal), start camera on mount
+  // Auto open for Android native
   useEffect(() => {
-    if (autoOpen) {
+    if (autoOpen && isAndroidNative) {
+      // Small delay to ensure component is mounted
+      setTimeout(() => captureAndroid(), 100);
+    } else if (autoOpen) {
       setShowCamera(true);
       startCamera();
     }
@@ -92,7 +144,7 @@ export default function CameraCapture({
         onClose?.();
       }
       setIsCapturing(false);
-    }, "image/jpeg");
+    }, "image/jpeg", 0.85);
   };
 
   return (
@@ -125,14 +177,16 @@ export default function CameraCapture({
             </div>
           ) : (
             <>
-              <video
-                ref={videoRef}
-                autoPlay
-                playsInline
-                muted
-                className="w-full h-full object-cover"
-              />
-              {/* Capture Crosshair - smaller on mobile */}
+              {!isAndroidNative && (
+                <video
+                  ref={videoRef}
+                  autoPlay
+                  playsInline
+                  muted
+                  className="w-full h-full object-cover"
+                />
+              )}
+              {/* Capture Crosshair */}
               <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
                 <div className="w-48 h-48 sm:w-64 sm:h-64 border-2 border-white/30 rounded-2xl"></div>
               </div>
@@ -149,10 +203,17 @@ export default function CameraCapture({
             </p>
           </div>
 
-          {/* Buttons - Stacked on mobile for better touch targets */}
+          {/* Buttons */}
           <div className="flex flex-col sm:flex-row gap-3">
             <button
               onClick={() => {
+                // ANDROID (Capacitor)
+                if (isAndroidNative) {
+                  captureAndroid();
+                  return;
+                }
+
+                // WEB
                 if (!showCamera) {
                   setShowCamera(true);
                   startCamera();
@@ -160,7 +221,7 @@ export default function CameraCapture({
                 }
                 capture();
               }}
-              disabled={isCapturing || (showCamera && !stream)}
+              disabled={isCapturing || (showCamera && !stream && !isAndroidNative)}
               className="w-full sm:flex-1 py-3.5 sm:py-3 px-4 bg-gradient-to-br from-blue-500 to-blue-600 hover:from-blue-600 hover:to-blue-700 active:from-blue-700 active:to-blue-800 disabled:from-white/10 disabled:to-white/10 disabled:cursor-not-allowed text-white font-semibold rounded-lg transition-all duration-200 shadow-lg hover:shadow-blue-500/20 hover:shadow-xl disabled:shadow-none transform hover:-translate-y-0.5 active:translate-y-0 disabled:hover:translate-y-0 flex items-center justify-center gap-2 min-h-[48px] sm:min-h-[44px] touch-manipulation"
             >
               <svg className="w-5 h-5 sm:w-5 sm:h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -171,7 +232,7 @@ export default function CameraCapture({
                 {!showCamera ? "Open Camera" : isCapturing ? "Capturing..." : "Capture Photo"}
               </span>
             </button>
-            {showCamera && (
+            {showCamera && !isAndroidNative && (
               <button
                 onClick={() => {
                   stopCamera();

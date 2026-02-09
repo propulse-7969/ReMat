@@ -10,6 +10,7 @@ import SpotlightCard from "../components/UIComponents/SpotlightCard";
 import toast from "react-hot-toast";
 import { useNavigate } from "react-router-dom";
 import DetectionResultModal from "../components/DetectionResultModal";
+import { useGeolocation } from "../../hooks/UseGeolocation";
 
 
 interface BinResponse {
@@ -86,7 +87,6 @@ const UserRecycle = () => {
   const [scannedBinId, setScannedBinId] = useState<string | null>(null);
   const [bins, setBins] = useState<Bin[]>([]);
   const [mapCenter, setMapCenter] = useState<[number, number] | undefined>(undefined);
-  const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(null);
   const [manualMode, setManualMode] = useState<boolean>(false);
   const [selectedItem, setSelectedItem] = useState<string>("");
   const [confirmationModalOpen, setConfirmationModalOpen] = useState<boolean>(false);
@@ -96,15 +96,11 @@ const UserRecycle = () => {
 
   const API_BASE = (import.meta.env.VITE_API_BASE_URL as string) ?? (import.meta.env.VITE_API_URL as string) ?? "http://127.0.0.1:8000";
 
-  useEffect(() => {
-    if (navigator.geolocation) {
-      navigator.geolocation.getCurrentPosition(
-        (pos) => setUserLocation({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
-        () => {}
-      );
-    }
-  }, []);
-
+  const { location: userLocation, error: locationError } = useGeolocation();
+  if(locationError)
+  {
+    console.log(locationError);
+  }
   useEffect(() => {
     const fetchBins = async () => {
       try {

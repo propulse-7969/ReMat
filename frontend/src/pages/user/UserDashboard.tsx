@@ -6,7 +6,7 @@ import type { Bin } from "../../types";
 import SpotlightCard from "../components/UIComponents/SpotlightCard";
 import ElectricBorder from "../components/UIComponents/ElectricBorder";
 import { Toaster } from "react-hot-toast";
-
+import { useGeolocation } from "../../hooks/UseGeolocation";
 
 const API_BASE =
   (import.meta.env.VITE_API_BASE_URL as string) || "http://127.0.0.1:8000";
@@ -24,21 +24,16 @@ const UserDashboard = () => {
   const navigate = useNavigate();
   const [bins, setBins] = useState<Bin[]>([]);
   const [loading, setLoading] = useState(true);
-  const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(null);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [statsLoading, setStatsLoading] = useState(true);
 
   const userId = profile?.uid;
 
-  useEffect(() => {
-    if (navigator.geolocation) {
-      navigator.geolocation.getCurrentPosition(
-        (pos) => setUserLocation({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
-        () => {}
-      );
-    }
-  }, []);
-
+  const { location: userLocation, error: locationError } = useGeolocation();
+  if(locationError)
+  {
+    console.log(locationError);
+  }
   // Fetch all transactions for stats calculation
   useEffect(() => {
     const fetchTransactions = async () => {
